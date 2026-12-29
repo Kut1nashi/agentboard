@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agentboard</title>
+<style>
+  :root {
+    --bg: #0E1116;
+    --surface: #161B22;
+    --elevated: #1C2128;
+    --border: #21262D;
+    --border-strong: #30363D;
+    --text: #E6EDF3;
+    --text-muted: #8B949E;
+    --text-subtle: #6E7681;
+    --green: #3FB950;
+    --green-soft: rgba(63, 185, 80, 0.14);
+    --amber: #D29922;
+    --amber-soft: rgba(210, 153, 34, 0.15);
+    --red: #F85149;
+    --red-soft: rgba(248, 81, 73, 0.14);
+    --blue: #58A6FF;
+    --blue-soft: rgba(88, 166, 255, 0.14);
+    --mono: ui-monospace, SFMono-Regular, "Cascadia Code", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", system-ui, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+  }
+
+  .app {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 16px 20px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  /* Header / Toolbar */
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .brand-mark {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: var(--elevated);
+    border: 1px solid var(--border-strong);
+    display: grid;
+    place-items: center;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .brand h1 {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .mode-badge {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    padding: 2px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text-muted);
+    text-transform: uppercase;
+  }
+  .mode-badge.lan {
+    color: var(--amber);
+    border-color: rgba(210, 153, 34, 0.35);
+    background: var(--amber-soft);
+  }
+
+  .conn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--text-subtle);
+  }
+  .dot.live { background: var(--green); }
+  .dot.reconnecting { background: var(--amber); animation: blink 1.2s ease-in-out infinite; }
+  @keyframes blink { 50% { opacity: 0.35; } }
+
+  /* KPI Strip */
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .kpi {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 14px;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .kpi-label {
+    font-size: 11px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    font-weight: 500;
+  }
+  .kpi-val {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .kpi-val.amber { color: var(--amber); }
+  .kpi-val.green { color: var(--green); }
+  .kpi-val.red { color: var(--red); }
+
+  /* Attention Banner */
+  .attention-banner {
+    display: none;
+    background: var(--amber-soft);
+    border: 1px solid rgba(210, 153, 34, 0.45);
+    border-left: 3px solid var(--amber);
+    border-radius: 6px;
+    padding: 10px 14px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .attention-banner.visible { display: flex; }
+  .attention-text {
+    font-size: 12.5px;
+    color: var(--text);
+  }
+  .attention-text strong {
+    color: var(--amber);
+    font-weight: 600;
+  }
+
+  /* Controls */
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .pill {
+    font-family: var(--sans);
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
+  }
+  .pill:hover { color: var(--text); border-color: var(--border-strong); }
+  .pill.active {
+    background: var(--elevated);
+    color: var(--text);
+    border-color: var(--border-strong);
+    font-weight: 500;
+  }
+
+  .search {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 10px;
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 12px;
+    width: 220px;
+    outline: none;
+  }
+  .search:focus { border-color: var(--blue); }
+  .search::placeholder { color: var(--text-subtle); }
+
+  /* Session Table / List */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .panel-head {
+    display: grid;
+    grid-template-columns: minmax(190px, 1.4fr) 136px minmax(110px, 0.8fr) 140px minmax(150px, 1.2fr) 92px;
+    gap: 12px;
+    padding: 8px 14px;
+    background: #12161C;
+    border-bottom: 1px solid var(--border);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-subtle);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .rows { display: flex; flex-direction: column; }
+
+  .row {
+    display: grid;
+    grid-template-columns: minmax(190px, 1.4fr) 136px minmax(110px, 0.8fr) 140px minmax(150px, 1.2fr) 92px;
+    gap: 12px;
+    align-items: center;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--border);
+    border-left: 3px solid transparent;
+    transition: background 0.1s;
+  }
+  .row:last-child { border-bottom: none; }
+  .row:hover { background: var(--elevated); }
+  .row.st-waiting_approval { border-left-color: var(--amber); background: rgba(210, 153, 34, 0.04); }
+  .row.st-waiting_approval.attention { background: rgba(210, 153, 34, 0.09); }
+  .row.st-error { border-left-color: var(--red); }
+  .row.st-running { border-left-color: var(--green); }
+  .row.st-idle, .row.st-done { border-left-color: var(--border-strong); }
+
+  .identity { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .id-top { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .agent-tag {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg);
+    color: var(--text-muted);
+    text-transform: uppercase;
+    flex-shrink: 0;
+  }
+  .agent-tag.codex { color: #79C0FF; border-color: rgba(88, 166, 255, 0.3); }
+  .agent-tag.claude { color: #D2A8FF; border-color: rgba(210, 168, 255, 0.3); }
+  .agent-tag.antigravity { color: #7EE787; border-color: rgba(63, 185, 80, 0.3); }
+
+  .project {
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .id-sub {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-subtle);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .status-col { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+  .badge .pulse {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .badge.running { color: var(--green); background: var(--green-soft); border-color: rgba(63, 185, 80, 0.25); }
+  .badge.running .pulse { animation: pulse 1.5s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+  .badge.waiting_approval { color: var(--amber); background: var(--amber-soft); border-color: rgba(210, 153, 34, 0.35); }
+  .badge.error { color: var(--red); background: var(--red-soft); border-color: rgba(248, 81, 73, 0.3); }
+  .badge.idle, .badge.done { color: var(--text-muted); background: rgba(139, 148, 158, 0.1); border-color: var(--border-strong); }
+
+  .wait-time {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    color: var(--amber);
+    padding-left: 2px;
+  }
+  .updated-time {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 10.5px;
+    color: var(--text-subtle);
+    padding-left: 2px;
+  }
+
+  .ctx-col { display: flex; flex-direction: column; gap: 4px; }
+  .ctx-top {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .bar {
+    height: 5px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .bar-fill { height: 100%; background: var(--blue); border-radius: 999px; transition: width 0.25s ease; }
+  .bar-fill.warn { background: var(--amber); }
+  .bar-fill.high { background: var(--red); }
+
+  .tokens-col {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    color: var(--text-muted);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .tokens-col strong { color: var(--text); font-weight: 500; }
+
+  .note-col {
+    font-size: 12px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .action-col { display: flex; justify-content: flex-end; }
+  .btn {
+    font-family: var(--sans);
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 5px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    background: var(--elevated);
+    color: var(--text);
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+    white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--blue); background: #222933; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn.amber { border-color: rgba(210, 153, 34, 0.5); color: var(--amber); background: rgba(210, 153, 34, 0.1); }
+
+  .empty {
+    padding: 40px 20px;
+    text-align: center;
+    color: var(--text-subtle);
+    font-size: 12.5px;
+  }
+
+  /* Hook Drawer */
+  details.drawer {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  details.drawer > summary {
+    list-style: none;
+    padding: 10px 14px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-muted);
+    user-select: none;
+  }
+  details.drawer > summary::-webkit-details-marker { display: none; }
+  details.drawer > summary:hover { color: var(--text); background: var(--elevated); }
+  .drawer-body {
+    border-top: 1px solid var(--border);
+    padding: 12px 14px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 12px;
+  }
+  .snippet {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .snippet-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    color: var(--text-muted);
+    font-weight: 500;
+  }
+  .snippet pre {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text);
+    white-space: pre-wrap;
+    word-break: break-all;
+    line-height: 1.45;
+  }
+
+  .toast {
+    position: fixed;
+    bottom: 18px;
+    right: 20px;
+    background: var(--elevated);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    padding: 8px 14px;
+    border-radius: 6px;
+    font-size: 12px;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(6px);
+    transition: opacity 0.16s, transform 0.16s;
+    z-index: 50;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  footer {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--text-subtle);
+    padding-top: 4px;
+  }
+
+  @media (max-width: 860px) {
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .panel-head { display: none; }
+    .row {
+      grid-template-columns: 1fr auto;
+      gap: 8px 12px;
+    }
+    .ctx-col, .tokens-col, .note-col { grid-column: 1 / -1; }
+    .action-col { justify-content: flex-start; grid-column: 1 / -1; }
+    .search { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">&gt;_</div>
+      <h1>agentboard</h1>
+      <span id="modeBadge" class="mode-badge">LOCAL ONLY</span>
+    </div>
+    <div class="conn">
+      <span id="connDot" class="dot"></span>
+      <span id="connText">Connecting</span>
+    </div>
+  </header>
+
+  <section id="attentionBanner" class="attention-banner" role="alert">
+    <div id="attentionText" class="attention-text"></div>
+    <button id="attentionFocusBtn" class="btn amber" type="button">Focus</button>
+  </section>
+
+  <section class="kpis" aria-label="Session metrics">
+    <div class="kpi"><span class="kpi-label">Running</span><span id="kpiRunning" class="kpi-val green">0</span></div>
+    <div class="kpi"><span class="kpi-label">Waiting</span><span id="kpiWaiting" class="kpi-val amber">0</span></div>
+    <div class="kpi"><span class="kpi-label">Errors</span><span id="kpiErrors" class="kpi-val red">0</span></div>
+    <div class="kpi"><span class="kpi-label">Tokens</span><span id="kpiTokens" class="kpi-val">0</span></div>
+  </section>
+
+  <section class="controls">
+    <div class="filters" role="tablist" aria-label="Filter sessions">
+      <button class="pill active" data-filter="all" type="button">All</button>
+      <button class="pill" data-filter="waiting_approval" type="button">Waiting</button>
+      <button class="pill" data-filter="running" type="button">Running</button>
+      <button class="pill" data-filter="error" type="button">Error</button>
+      <button class="pill" data-filter="inactive" type="button">Idle / Done</button>
+    </div>
+    <input id="searchInput" class="search" type="search" placeholder="Filter project, agent, note...">
+  </section>
+
+  <section class="panel" aria-label="Sessions">
+    <div class="panel-head">
+      <div>Session</div>
+      <div>Status</div>
+      <div>Context</div>
+      <div>Tokens</div>
+      <div>Note</div>
+      <div style="text-align:right">Action</div>
+    </div>
+    <div id="rows" class="rows">
+      <div class="empty">Waiting for local agent sessions or Hook events...</div>
+    </div>
+  </section>
+
+  <details class="drawer">
+    <summary>
+      <span>Hook integration snippets (loopback only)</span>
+      <span style="font-family:var(--mono);font-size:11px;">POST /api/hook</span>
+    </summary>
+    <div class="drawer-body">
+      <div class="snippet">
+        <div class="snippet-head">
+          <span>CLI notify (any agent)</span>
+          <button class="btn copy-btn" data-copy-target="snipCli" type="button">Copy</button>
+        </div>
+        <pre id="snipCli">agentboard notify --session demo-1 --agent codex --status waiting_approval --project my-app --window "Windows Terminal" --note "Approve command"</pre>
+      </div>
+      <div class="snippet">
+        <div class="snippet-head">
+          <span>HTTP POST /api/hook</span>
+          <button class="btn copy-btn" data-copy-target="snipHttp" type="button">Copy</button>
+        </div>
+        <pre id="snipHttp">curl -s -X POST http://127.0.0.1:7788/api/hook -H "Content-Type: application/json" -d '{"session_id":"demo-1","agent":"claude","project":"my-app","status":"running","note":"Running tests"}'</pre>
+      </div>
+    </div>
+  </details>
+
+  <footer>
+    <span>Zero-dependency local session control plane</span>
+    <span id="serverClock" style="font-family:var(--mono)">--:--:--</span>
+  </footer>
+</div>
+
+<div id="toast" class="toast" role="status"></div>
+
+<script>
+(function () {
+  let state = {
+    mode: "LOCAL ONLY",
+    read_only_lan: false,
+    warn_wait_seconds: 60,
+    summary: { total: 0, running: 0, waiting: 0, attention: 0, errors: 0, total_tokens: 0 },
+    sessions: []
+  };
+  let activeFilter = "all";
+  let searchQuery = "";
+  let toastTimer = null;
+
+  const els = {
+    modeBadge: document.getElementById("modeBadge"),
+    connDot: document.getElementById("connDot"),
+    connText: document.getElementById("connText"),
+    attentionBanner: document.getElementById("attentionBanner"),
+    attentionText: document.getElementById("attentionText"),
+    attentionFocusBtn: document.getElementById("attentionFocusBtn"),
+    kpiRunning: document.getElementById("kpiRunning"),
+    kpiWaiting: document.getElementById("kpiWaiting"),
+    kpiErrors: document.getElementById("kpiErrors"),
+    kpiTokens: document.getElementById("kpiTokens"),
+    rows: document.getElementById("rows"),
+    searchInput: document.getElementById("searchInput"),
+    serverClock: document.getElementById("serverClock"),
+    toast: document.getElementById("toast")
+  };
+
+  function showToast(msg) {
+    els.toast.textContent = msg;
+    els.toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => els.toast.classList.remove("show"), 2600);
+  }
+
+  function fmtTokens(n) {
+    if (!n) return "0";
+    if (n >= 1000000) return (n / 1000000).toFixed(2) + "M";
+    if (n >= 1000) return (n / 1000).toFixed(1) + "k";
+    return String(n);
+  }
+
+  function fmtWait(sec) {
+    if (sec < 60) return sec + "s";
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return m + "m " + (s < 10 ? "0" : "") + s + "s";
+  }
+
+  function fmtRel(iso) {
+    if (!iso) return "-";
+    const d = Date.parse(iso);
+    if (Number.isNaN(d)) return "-";
+    const diff = Math.max(0, Math.floor((Date.now() - d) / 1000));
+    if (diff < 5) return "just now";
+    if (diff < 60) return diff + "s ago";
+    if (diff < 3600) return Math.floor(diff / 60) + "m ago";
+    return Math.floor(diff / 3600) + "h ago";
+  }
+
+  function statusLabel(st) {
+    switch (st) {
+      case "waiting_approval": return "waiting";
+      case "running": return "running";
+      case "error": return "error";
+      case "done": return "done";
+      default: return "idle";
+    }
+  }
+
+  function esc(str) {
+    return String(str || "").replace(/[&<>"']/g, c => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[c]);
+  }
+
+  function agentClass(agent) {
+    const a = String(agent || "").toLowerCase();
+    if (a.includes("codex")) return "codex";
+    if (a.includes("claude")) return "claude";
+    if (a.includes("anti") || a.includes("gemini")) return "antigravity";
+    return "";
+  }
+
+  function matchesFilter(s) {
+    if (activeFilter === "inactive") {
+      if (s.status !== "idle" && s.status !== "done") return false;
+    } else if (activeFilter !== "all" && s.status !== activeFilter) {
+      return false;
+    }
+    if (searchQuery) {
+      const hay = [s.session_id, s.agent, s.project, s.model, s.note, s.source, s.cwd].join(" ").toLowerCase();
+      if (!hay.includes(searchQuery)) return false;
+    }
+    return true;
+  }
+
+  function render() {
+    els.modeBadge.textContent = state.read_only_lan ? "LAN READ-ONLY" : "LOCAL ONLY";
+    els.modeBadge.classList.toggle("lan", !!state.read_only_lan);
+
+    const sum = state.summary || {};
+    els.kpiRunning.textContent = sum.running || 0;
+    els.kpiWaiting.textContent = sum.waiting || 0;
+    els.kpiErrors.textContent = sum.errors || 0;
+    els.kpiTokens.textContent = fmtTokens(sum.total_tokens || 0);
+
+    const attnSessions = (state.sessions || []).filter(s => s.attention);
+    if (attnSessions.length > 0) {
+      const top = attnSessions[0];
+      const name = top.project || top.session_id;
+      els.attentionText.innerHTML =
+        `<strong>${attnSessions.length} session${attnSessions.length > 1 ? "s" : ""} waiting for approval</strong> ` +
+        `&middot; Longest: ${esc(top.agent)} / ${esc(name)} (${fmtWait(top.wait_seconds || 0)})`;
+      els.attentionBanner.classList.add("visible");
+      els.attentionFocusBtn.style.display = state.read_only_lan ? "none" : "inline-flex";
+      els.attentionFocusBtn.dataset.query = top.window_hint || top.project || top.agent || "";
+    } else {
+      els.attentionBanner.classList.remove("visible");
+    }
+
+    const list = (state.sessions || []).filter(matchesFilter);
+    if (list.length === 0) {
+      els.rows.innerHTML = `<div class="empty">${(state.sessions || []).length === 0
+        ? "No active sessions yet. Start Codex/Claude locally or push a Hook event."
+        : "No sessions match the current filter."}</div>`;
+      return;
+    }
+
+    els.rows.innerHTML = list.map(s => {
+      const pct = Math.max(0, Math.min(100, Number(s.context_pct || 0)));
+      const barCls = pct >= 85 ? "high" : pct >= 65 ? "warn" : "";
+      const project = s.project || s.session_id;
+      const subParts = [s.session_id];
+      if (s.model) subParts.push(s.model);
+      if (s.source) subParts.push(s.source);
+      const focusQuery = s.window_hint || s.project || s.agent || "";
+      const waitHtml = s.status === "waiting_approval"
+        ? `<div class="wait-time">waited ${fmtWait(s.wait_seconds || 0)}</div>`
+        : `<div class="updated-time">${fmtRel(s.updated_at)}</div>`;
+
+      return `<div class="row st-${esc(s.status)}${s.attention ? " attention" : ""}">
+        <div class="identity">
+          <div class="id-top">
+            <span class="agent-tag ${agentClass(s.agent)}">${esc(s.agent || "custom")}</span>
+            <span class="project" title="${esc(s.cwd || project)}">${esc(project)}</span>
+          </div>
+          <div class="id-sub" title="${esc(subParts.join(" · "))}">${esc(subParts.join(" · "))}</div>
+        </div>
+        <div class="status-col">
+          <span class="badge ${esc(s.status)}"><span class="pulse"></span>${statusLabel(s.status)}</span>
+          ${waitHtml}
+        </div>
+        <div class="ctx-col">
+          <div class="ctx-top">
+            <span>${pct.toFixed(1)}%${s.context_estimated ? " est." : ""}</span>
+          </div>
+          <div class="bar"><div class="bar-fill ${barCls}" style="width:${pct}%"></div></div>
+        </div>
+        <div class="tokens-col">
+          <div><strong>${fmtTokens(s.tokens_in)}</strong> in / <strong>${fmtTokens(s.tokens_out)}</strong> out</div>
+          <div>${s.tokens_cached ? fmtTokens(s.tokens_cached) + " cached" : "—"}</div>
+        </div>
+        <div class="note-col" title="${esc(s.note || "")}">${esc(s.note || "—")}</div>
+        <div class="action-col">
+          ${state.read_only_lan
+            ? `<button class="btn" disabled title="Disabled in LAN READ-ONLY mode">Read-only</button>`
+            : `<button class="btn focus-btn" type="button" data-query="${esc(focusQuery)}">Focus</button>`}
+        </div>
+      </div>`;
+    }).join("");
+
+    els.serverClock.textContent = new Date().toLocaleTimeString([], { hour12: false });
+  }
+
+  async function triggerFocus(query) {
+    if (!query) return;
+    try {
+      const res = await fetch("/api/focus", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || "Focus failed (" + res.status + ")");
+        return;
+      }
+      showToast(data.message || ("Focused " + query));
+    } catch (err) {
+      showToast("Focus request failed");
+    }
+  }
+
+  function applySnapshot(snap) {
+    if (!snap) return;
+    state = snap;
+    render();
+  }
+
+  async function loadInitial() {
+    try {
+      const res = await fetch("/api/sessions", { cache: "no-store" });
+      if (res.ok) applySnapshot(await res.json());
+    } catch (_) {}
+  }
+
+  function connectSSE() {
+    const es = new EventSource("/api/events");
+    es.onopen = () => {
+      els.connDot.className = "dot live";
+      els.connText.textContent = "Live";
+    };
+    es.addEventListener("snapshot", ev => {
+      try { applySnapshot(JSON.parse(ev.data)); } catch (_) {}
+    });
+    es.onerror = () => {
+      els.connDot.className = "dot reconnecting";
+      els.connText.textContent = "Reconnecting";
+    };
+  }
+
+  document.querySelectorAll(".pill").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".pill").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeFilter = btn.dataset.filter;
+      render();
+    });
+  });
+
+  els.searchInput.addEventListener("input", e => {
+    searchQuery = e.target.value.trim().toLowerCase();
+    render();
+  });
+
+  els.rows.addEventListener("click", e => {
+    const btn = e.target.closest(".focus-btn");
+    if (btn) triggerFocus(btn.dataset.query);
+  });
+
+  els.attentionFocusBtn.addEventListener("click", () => {
+    triggerFocus(els.attentionFocusBtn.dataset.query);
+  });
+
+  document.querySelectorAll(".copy-btn").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const el = document.getElementById(btn.dataset.copyTarget);
+      if (!el) return;
+      try {
+        await navigator.clipboard.writeText(el.textContent.trim());
+        showToast("Copied snippet");
+      } catch (_) {
+        showToast("Copy blocked by browser");
+      }
+    });
+  });
+
+  // Refresh relative timestamps & waiting timers locally every second between SSE updates.
+  setInterval(() => {
+    els.serverClock.textContent = new Date().toLocaleTimeString([], { hour12: false });
+  }, 1000);
+
+  loadInitial();
+  connectSSE();
+})();
+</script>
+</body>
+</html>
