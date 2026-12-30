@@ -79,6 +79,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 
 	addr := fs.String("addr", "127.0.0.1:7788", "HTTP listen address")
 	lan := fs.Bool("lan", false, "Bind 0.0.0.0 for read-only LAN viewing (remote focus & hooks stay blocked)")
+	lanFullDetails := fs.Bool("lan-full-details", false, "Expose full local paths, window hints, and notes to non-loopback LAN viewers")
 	codexDir := fs.String("codex-dir", "", "Directory containing Codex rollout-*.jsonl files")
 	claudeDir := fs.String("claude-dir", "", "Directory containing Claude Code *.jsonl files")
 	scanInterval := fs.Duration("scan-interval", 3*time.Second, "Interval for local JSONL log tail scans")
@@ -116,7 +117,9 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		WarnWait:    *warnWait,
 		ReadOnlyLAN: *lan,
 	})
-	srv := server.New(h, focus.FocusWindow)
+	srv := server.NewWithOptions(h, focus.FocusWindow, server.Options{
+		LANFullDetails: *lanFullDetails,
+	})
 	httpSrv := &http.Server{
 		Addr:    listenAddr,
 		Handler: srv.Handler(),
@@ -179,7 +182,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	}()
 
 	fmt.Fprintf(stdout, "agentboard %s listening on http://%s [%s]\n", model.Version, ln.Addr().String(), h.Mode())
-	fmt.Fprintf(stdout, "  warn-wait: %s | scan-interval: %s | auto-discover: %v\n", *warnWait, *scanInterval, !*noAutoDiscover)
+	fmt.Fprintf(stdout, "  warn-wait: %s | scan-interval: %s | auto-discover: %v | lan-full-details: %v\n", *warnWait, *scanInterval, !*noAutoDiscover, *lanFullDetails)
 	if len(codexDirs) > 0 {
 		fmt.Fprintf(stdout, "  codex-dirs: %s\n", strings.Join(codexDirs, ", "))
 	}

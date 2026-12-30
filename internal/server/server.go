@@ -18,17 +18,30 @@ import (
 // FocusFunc abstracts window focusing for testability.
 type FocusFunc func(query string) (focus.Result, error)
 
-// Server serves the embedded Web UI, REST API, and SSE stream.
-type Server struct {
-	hub       *hub.Hub
-	focusFn   FocusFunc
-	startedAt time.Time
-	mux       *http.ServeMux
-	staticFS  http.Handler
+// Options configures optional Server behavior.
+type Options struct {
+	// LANFullDetails exposes full local session fields (CWD, file paths, window hints, notes)
+	// to non-loopback LAN viewers. Defaults to false (redacted projection).
+	LANFullDetails bool
 }
 
-// New constructs a Server bound to the provided Hub.
+// Server serves the embedded Web UI, REST API, and SSE stream.
+type Server struct {
+	hub            *hub.Hub
+	focusFn        FocusFunc
+	lanFullDetails bool
+	startedAt      time.Time
+	mux            *http.ServeMux
+	staticFS       http.Handler
+}
+
+// New constructs a Server bound to the provided Hub with privacy-safe defaults.
 func New(h *hub.Hub, focusFn FocusFunc) *Server {
+	return NewWithOptions(h, focusFn, Options{})
+}
+
+// NewWithOptions constructs a Server bound to the provided Hub with explicit options.
+func NewWithOptions(h *hub.Hub, focusFn FocusFunc, opts Options) *Server {
 	if focusFn == nil {
 		focusFn = focus.FocusWindow
 	}
@@ -37,14 +50,22 @@ func New(h *hub.Hub, focusFn FocusFunc) *Server {
 		panic(fmt.Sprintf("embedded static files missing: %v", err))
 	}
 	s := &Server{
-		hub:       h,
-		focusFn:   focusFn,
-		startedAt: time.Now().UTC(),
-		mux:       http.NewServeMux(),
-		staticFS:  http.FileServer(http.FS(sub)),
+		hub:            h,
+		focusFn:        focusFn,
+		lanFullDetails: opts.LANFullDetails,
+		startedAt:      time.Now().UTC(),
+		mux:            http.NewServeMux(),
+		staticFS:       http.FileServer(http.FS(sub)),
 	}
 	s.routes()
 	return s
+}
+
+func (s *Server) projectSnapshot(snap model.Snapshot, isLoopback bool) model.Snapshot {
+	if isLoopback || s.lanFullDetails {
+		return snap
+	}
+	return model.RedactSnapshotForLAN(snap)
 }
 
 // Handler returns the root http.Handler.
@@ -89,9 +110,9 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-func (s *Server) handleSessions(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, s.hub.Snapshot())
+	writeJSON(w, http.StatusOK, s.projectSnapshot(s.hub.Snapshot(), isLoopbackRequest(r)))
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
@@ -105,11 +126,13 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 
+	loopback := isLoopbackRequest(r)
+
 	ch, unsub := s.hub.Subscribe()
 	defer unsub()
 
 	sendSnapshot := func(snap model.Snapshot) bool {
-		payload, err := json.Marshal(snap)
+		payload, err := json.Marshal(s.projectSnapshot(snap, loopback))
 		if err != nil {
 			return true
 		}

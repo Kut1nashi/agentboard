@@ -7,7 +7,10 @@ import (
 )
 
 // Version is the semantic version of agentboard. Can be overridden with -ldflags.
-var Version = "0.1.2"
+var Version = "0.1.3"
+
+// LANRedactedNote replaces non-empty session notes for non-loopback LAN viewers.
+const LANRedactedNote = "[redacted on LAN]"
 
 // Status represents the lifecycle state of an AI coding agent session.
 type Status string
@@ -136,4 +139,29 @@ func DeriveProjectName(cwd string) string {
 		return ""
 	}
 	return base
+}
+
+// RedactSnapshotForLAN returns a deep-copied snapshot sanitized for non-loopback
+// read-only LAN viewers. High-level monitoring fields and summary KPIs are
+// preserved, while local filesystem paths, window hints, and free-text notes
+// are cleared or redacted.
+func RedactSnapshotForLAN(snap Snapshot) Snapshot {
+	out := snap
+	if snap.Sessions != nil {
+		out.Sessions = make([]Session, len(snap.Sessions))
+		for i, s := range snap.Sessions {
+			r := s
+			if r.Project != "" {
+				r.Project = DeriveProjectName(r.Project)
+			}
+			r.CWD = ""
+			r.WindowHint = ""
+			r.FilePath = ""
+			if r.Note != "" {
+				r.Note = LANRedactedNote
+			}
+			out.Sessions[i] = r
+		}
+	}
+	return out
 }

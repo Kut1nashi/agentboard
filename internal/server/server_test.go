@@ -171,3 +171,289 @@ func TestReadOnlyLANRejectsRemoteHookAndFocus(t *testing.T) {
 		t.Fatalf("remote GET /api/sessions code = %d, want 200", wGet.Code)
 	}
 }
+
+type sseRecorder struct {
+	*httptest.ResponseRecorder
+	notify chan struct{}
+}
+
+func newSSERecorder() *sseRecorder {
+	return &sseRecorder{
+		ResponseRecorder: httptest.NewRecorder(),
+		notify:           make(chan struct{}, 16),
+	}
+}
+
+func (r *sseRecorder) Flush() {
+	r.ResponseRecorder.Flush()
+	select {
+	case r.notify <- struct{}{}:
+	default:
+	}
+}
+
+func parseSSESnapshots(t *testing.T, body string) []model.Snapshot {
+	t.Helper()
+	var out []model.Snapshot
+	for _, line := range strings.Split(body, "\n") {
+		if strings.HasPrefix(line, "data: ") {
+			var snap model.Snapshot
+			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &snap); err != nil {
+				t.Fatalf("SSE JSON decode failed: %v\nline=%s", err, line)
+			}
+			out = append(out, snap)
+		}
+	}
+	return out
+}
+
+func TestLANRedactionConsistentAcrossGETAndSSE(t *testing.T) {
+	now := time.Now().UTC()
+	h := hub.New(hub.Config{
+		WarnWait:    60 * time.Second,
+		ReadOnlyLAN: true,
+	})
+	h.MergeScanned([]model.Session{
+		{
+			SessionID:    "sec-1",
+			Agent:        "codex",
+			Project:      "secret-app",
+			CWD:          `C:\Users\alice\private\secret-app`,
+			Model:        "gpt-5",
+			Status:       model.StatusWaitingApproval,
+			Attention:    true,
+			WindowHint:   "Windows Terminal - secret-app",
+			Note:         "Approve deploying API key rotation",
+			FilePath:     `C:\Users\alice\.codex\sessions\rollout-1.jsonl`,
+			TokensIn:     1000,
+			TokensOut:    200,
+			Source:       "codex_jsonl",
+			WaitingSince: now.Add(-90 * time.Second),
+			UpdatedAt:    now,
+		},
+		{
+			SessionID: "empty-note",
+			Agent:     "claude",
+			Project:   `C:\Users\alice\work\demo-proj`,
+			CWD:       `C:\Users\alice\work\demo-proj`,
+			Status:    model.StatusRunning,
+			Note:      "",
+			Source:    "claude_jsonl",
+			UpdatedAt: now,
+		},
+	})
+
+	assertRedacted := func(label string, snap model.Snapshot) {
+		t.Helper()
+		if len(snap.Sessions) != 2 {
+			t.Fatalf("%s: expected 2 sessions, got %d", label, len(snap.Sessions))
+		}
+		var s1, s2 model.Session
+		for _, s := range snap.Sessions {
+			switch s.SessionID {
+			case "sec-1":
+				s1 = s
+			case "empty-note":
+				s2 = s
+			}
+		}
+		if s1.SessionID != "sec-1" {
+			t.Fatalf("%s: missing sec-1 session", label)
+		}
+		if s1.Project != "secret-app" || s1.Agent != "codex" || s1.Model != "gpt-5" ||
+			s1.Status != model.StatusWaitingApproval || !s1.Attention || s1.TokensIn != 1000 || s1.TokensOut != 200 {
+			t.Fatalf("%s: monitoring fields altered: %+v", label, s1)
+		}
+		if s1.CWD != "" || s1.WindowHint != "" || s1.FilePath != "" {
+			t.Fatalf("%s: expected paths/window hint cleared, got %+v", label, s1)
+		}
+		if s1.Note != model.LANRedactedNote {
+			t.Fatalf("%s: note = %q, want %q", label, s1.Note, model.LANRedactedNote)
+		}
+		if s2.Project != "demo-proj" {
+			t.Fatalf("%s: expected sanitized basename 'demo-proj', got %q", label, s2.Project)
+		}
+		if s2.Note != "" {
+			t.Fatalf("%s: empty note must stay empty, got %q", label, s2.Note)
+		}
+		if s2.CWD != "" || s2.WindowHint != "" || s2.FilePath != "" {
+			t.Fatalf("%s: expected s2 paths cleared, got %+v", label, s2)
+		}
+	}
+
+	assertFull := func(label string, snap model.Snapshot) {
+		t.Helper()
+		for _, s := range snap.Sessions {
+			if s.SessionID == "sec-1" {
+				if s.CWD != `C:\Users\alice\private\secret-app` ||
+					s.WindowHint != "Windows Terminal - secret-app" ||
+					s.FilePath != `C:\Users\alice\.codex\sessions\rollout-1.jsonl` ||
+					s.Note != "Approve deploying API key rotation" {
+					t.Fatalf("%s: expected full unredacted fields, got %+v", label, s)
+				}
+				return
+			}
+		}
+		t.Fatalf("%s: missing sec-1 session", label)
+	}
+
+	// Default server: loopback sees full details; LAN sees redacted GET and SSE (initial + live update).
+	srv := New(h, nil)
+
+	// Loopback GET
+	reqLocal := httptest.NewRequest(http.MethodGet, "/api/sessions", nil)
+	reqLocal.RemoteAddr = "127.0.0.1:40001"
+	wLocal := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(wLocal, reqLocal)
+	if wLocal.Code != http.StatusOK {
+		t.Fatalf("loopback GET code = %d, want 200", wLocal.Code)
+	}
+	var localSnap model.Snapshot
+	if err := json.Unmarshal(wLocal.Body.Bytes(), &localSnap); err != nil {
+		t.Fatalf("loopback GET decode failed: %v", err)
+	}
+	assertFull("loopback GET", localSnap)
+
+	// LAN GET
+	reqLAN := httptest.NewRequest(http.MethodGet, "/api/sessions", nil)
+	reqLAN.RemoteAddr = "192.168.1.50:40002"
+	wLAN := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(wLAN, reqLAN)
+	if wLAN.Code != http.StatusOK {
+		t.Fatalf("LAN GET code = %d, want 200", wLAN.Code)
+	}
+	var lanSnap model.Snapshot
+	if err := json.Unmarshal(wLAN.Body.Bytes(), &lanSnap); err != nil {
+		t.Fatalf("LAN GET decode failed: %v", err)
+	}
+	assertRedacted("LAN GET", lanSnap)
+
+	// LAN SSE (initial frame + incremental live frame)
+	sseCtx, cancel := context.WithCancel(context.Background())
+	reqSSE := httptest.NewRequest(http.MethodGet, "/api/events", nil).WithContext(sseCtx)
+	reqSSE.RemoteAddr = "192.168.1.50:40003"
+	recSSE := newSSERecorder()
+	doneSSE := make(chan struct{})
+	go func() {
+		defer close(doneSSE)
+		srv.Handler().ServeHTTP(recSSE, reqSSE)
+	}()
+
+	// Wait for initial SSE frame.
+	select {
+	case <-recSSE.notify:
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("timed out waiting for initial LAN SSE frame")
+	}
+
+	// Trigger an incremental update via hub.
+	if _, err := h.ApplyHook(model.HookEvent{
+		SessionID:  "sec-1",
+		Agent:      "codex",
+		Project:    "secret-app",
+		CWD:        `C:\Users\alice\private\secret-app`,
+		Status:     "running",
+		WindowHint: "Windows Terminal - secret-app",
+		Note:       "Updated secret note",
+		TokensIn:   1500,
+		TokensOut:  300,
+	}); err != nil {
+		cancel()
+		t.Fatalf("ApplyHook failed: %v", err)
+	}
+
+	// Wait for incremental SSE frame.
+	select {
+	case <-recSSE.notify:
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("timed out waiting for incremental LAN SSE frame")
+	}
+	cancel()
+	<-doneSSE
+
+	frames := parseSSESnapshots(t, recSSE.Body.String())
+	if len(frames) < 2 {
+		t.Fatalf("expected at least 2 SSE frames (initial + update), got %d", len(frames))
+	}
+	assertRedacted("LAN SSE initial", frames[0])
+
+	last := frames[len(frames)-1]
+	var updated model.Session
+	for _, s := range last.Sessions {
+		if s.SessionID == "sec-1" {
+			updated = s
+			break
+		}
+	}
+	if updated.Status != model.StatusRunning || updated.TokensIn != 1500 {
+		t.Fatalf("LAN SSE update missing new metrics: %+v", updated)
+	}
+	if updated.CWD != "" || updated.WindowHint != "" || updated.FilePath != "" || updated.Note != model.LANRedactedNote {
+		t.Fatalf("LAN SSE update leaked sensitive fields: %+v", updated)
+	}
+
+	// Loopback SSE must still see full unredacted fields.
+	localCtx, localCancel := context.WithCancel(context.Background())
+	reqLocalSSE := httptest.NewRequest(http.MethodGet, "/api/events", nil).WithContext(localCtx)
+	reqLocalSSE.RemoteAddr = "127.0.0.1:40004"
+	recLocalSSE := newSSERecorder()
+	doneLocalSSE := make(chan struct{})
+	go func() {
+		defer close(doneLocalSSE)
+		srv.Handler().ServeHTTP(recLocalSSE, reqLocalSSE)
+	}()
+	select {
+	case <-recLocalSSE.notify:
+	case <-time.After(2 * time.Second):
+		localCancel()
+		t.Fatal("timed out waiting for loopback SSE frame")
+	}
+	localCancel()
+	<-doneLocalSSE
+
+	localFrames := parseSSESnapshots(t, recLocalSSE.Body.String())
+	if len(localFrames) == 0 {
+		t.Fatal("expected loopback SSE frame")
+	}
+	var localUpdated model.Session
+	for _, s := range localFrames[0].Sessions {
+		if s.SessionID == "sec-1" {
+			localUpdated = s
+			break
+		}
+	}
+	if localUpdated.CWD != `C:\Users\alice\private\secret-app` ||
+		localUpdated.WindowHint != "Windows Terminal - secret-app" ||
+		localUpdated.Note != "Updated secret note" {
+		t.Fatalf("loopback SSE should see full unredacted fields, got %+v", localUpdated)
+	}
+
+	// Server with LANFullDetails: true exposes full details to LAN clients.
+	srvFull := NewWithOptions(h, nil, Options{LANFullDetails: true})
+	reqLANFull := httptest.NewRequest(http.MethodGet, "/api/sessions", nil)
+	reqLANFull.RemoteAddr = "192.168.1.50:40005"
+	wLANFull := httptest.NewRecorder()
+	srvFull.Handler().ServeHTTP(wLANFull, reqLANFull)
+	if wLANFull.Code != http.StatusOK {
+		t.Fatalf("LAN full GET code = %d, want 200", wLANFull.Code)
+	}
+	var lanFullSnap model.Snapshot
+	if err := json.Unmarshal(wLANFull.Body.Bytes(), &lanFullSnap); err != nil {
+		t.Fatalf("LAN full GET decode failed: %v", err)
+	}
+	var fullSec model.Session
+	for _, s := range lanFullSnap.Sessions {
+		if s.SessionID == "sec-1" {
+			fullSec = s
+			break
+		}
+	}
+	if fullSec.CWD != `C:\Users\alice\private\secret-app` ||
+		fullSec.WindowHint != "Windows Terminal - secret-app" ||
+		fullSec.FilePath != `C:\Users\alice\.codex\sessions\rollout-1.jsonl` ||
+		fullSec.Note != "Updated secret note" {
+		t.Fatalf("LAN full-details GET should expose full fields, got %+v", fullSec)
+	}
+}
