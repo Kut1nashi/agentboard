@@ -4,6 +4,7 @@ package focus
 
 import (
 	"fmt"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -138,21 +139,24 @@ func FocusWindow(query string) (Result, error) {
 		procShowWindow.Call(hwnd, swRestore)
 	}
 
-	fgHwnd, _, _ := procGetForegroundWindow.Call()
-	var fgPID uint32
-	fgThread, _, _ := procGetWindowThreadProcess.Call(fgHwnd, uintptr(unsafe.Pointer(&fgPID)))
-	curThread, _, _ := procGetCurrentThreadId.Call()
+	var setRet uintptr
+	func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
 
-	attached := false
-	if fgThread != 0 && curThread != 0 && fgThread != curThread {
-		ret, _, _ := procAttachThreadInput.Call(curThread, fgThread, 1)
-		attached = ret != 0
-	}
+		fgHwnd, _, _ := procGetForegroundWindow.Call()
+		var fgPID uint32
+		fgThread, _, _ := procGetWindowThreadProcess.Call(fgHwnd, uintptr(unsafe.Pointer(&fgPID)))
+		curThread, _, _ := procGetCurrentThreadId.Call()
 
-	setRet, _, _ := procSetForegroundWindow.Call(hwnd)
-	if attached {
-		procAttachThreadInput.Call(curThread, fgThread, 0)
-	}
+		if fgThread != 0 && curThread != 0 && fgThread != curThread {
+			if ret, _, _ := procAttachThreadInput.Call(curThread, fgThread, 1); ret != 0 {
+				defer procAttachThreadInput.Call(curThread, fgThread, 0)
+			}
+		}
+
+		setRet, _, _ = procSetForegroundWindow.Call(hwnd)
+	}()
 
 	if setRet != 0 {
 		return Result{

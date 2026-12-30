@@ -7,7 +7,7 @@ import (
 )
 
 // Version is the semantic version of agentboard. Can be overridden with -ldflags.
-var Version = "0.1.0"
+var Version = "0.1.2"
 
 // Status represents the lifecycle state of an AI coding agent session.
 type Status string
@@ -110,6 +110,7 @@ type Summary struct {
 
 // Snapshot is returned by GET /api/sessions and pushed over SSE.
 type Snapshot struct {
+	Seq             uint64    `json:"seq"`
 	Mode            string    `json:"mode"`
 	ReadOnlyLAN     bool      `json:"read_only_lan"`
 	WarnWaitSeconds int64     `json:"warn_wait_seconds"`

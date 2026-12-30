@@ -584,12 +584,14 @@
 <script>
 (function () {
   let state = {
+    seq: 0,
     mode: "LOCAL ONLY",
     read_only_lan: false,
     warn_wait_seconds: 60,
     summary: { total: 0, running: 0, waiting: 0, attention: 0, errors: 0, total_tokens: 0 },
     sessions: []
   };
+  let lastAppliedSeq = -1;
   let activeFilter = "all";
   let searchQuery = "";
   let toastTimer = null;
@@ -779,6 +781,10 @@
 
   function applySnapshot(snap) {
     if (!snap) return;
+    if (typeof snap.seq === "number") {
+      if (snap.seq < lastAppliedSeq) return;
+      lastAppliedSeq = snap.seq;
+    }
     state = snap;
     render();
   }

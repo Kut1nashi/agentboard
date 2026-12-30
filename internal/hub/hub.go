@@ -27,6 +27,7 @@ type Hub struct {
 	warnWait    time.Duration
 	readOnlyLAN bool
 	nowFn       func() time.Time
+	seq         uint64
 	sessions    map[string]model.Session
 	subscribers map[chan model.Snapshot]struct{}
 }
@@ -143,12 +144,12 @@ func (h *Hub) ApplyHook(ev model.HookEvent) (model.Session, error) {
 	existing.UpdatedAt = now
 	h.sessions[sid] = existing
 
+	h.seq++
 	snap := h.buildSnapshotLocked(now)
 	out := findSession(snap.Sessions, sid)
-	subs := h.copySubscribersLocked()
+	h.broadcastLocked(snap)
 	h.mu.Unlock()
 
-	broadcast(subs, snap)
 	return out, nil
 }
 
@@ -237,11 +238,10 @@ func (h *Hub) MergeScanned(scanned []model.Session) {
 		h.mu.Unlock()
 		return
 	}
+	h.seq++
 	snap := h.buildSnapshotLocked(now)
-	subs := h.copySubscribersLocked()
+	h.broadcastLocked(snap)
 	h.mu.Unlock()
-
-	broadcast(subs, snap)
 }
 
 // RefreshTimers recalculates waiting_approval durations and broadcasts if any attention state changed.
@@ -275,11 +275,11 @@ func (h *Hub) RefreshTimers() bool {
 		h.mu.Unlock()
 		return false
 	}
+	h.seq++
 	snap := h.buildSnapshotLocked(now)
-	subs := h.copySubscribersLocked()
+	h.broadcastLocked(snap)
 	h.mu.Unlock()
 
-	broadcast(subs, snap)
 	return true
 }
 
@@ -309,20 +309,24 @@ func (h *Hub) Subscribe() (<-chan model.Snapshot, func()) {
 	return ch, unsubscribe
 }
 
-func (h *Hub) copySubscribersLocked() []chan model.Snapshot {
-	subs := make([]chan model.Snapshot, 0, len(h.subscribers))
+// broadcastLocked delivers snap to all currently registered subscribers without
+// blocking. Must be called with h.mu held for writing so it is serialized with
+// Unsubscribe closing channels (prevents send-on-closed-channel panics).
+// When a subscriber's buffer is full, one stale snapshot is dropped so the
+// latest snapshot is preserved.
+func (h *Hub) broadcastLocked(snap model.Snapshot) {
 	for ch := range h.subscribers {
-		subs = append(subs, ch)
-	}
-	return subs
-}
-
-func broadcast(subs []chan model.Snapshot, snap model.Snapshot) {
-	for _, ch := range subs {
 		select {
 		case ch <- snap:
 		default:
-			// Drop oldest event by not blocking slow subscribers; next snapshot carries full state.
+			select {
+			case <-ch:
+			default:
+			}
+			select {
+			case ch <- snap:
+			default:
+			}
 		}
 	}
 }
@@ -386,6 +390,7 @@ func (h *Hub) buildSnapshotLocked(now time.Time) model.Snapshot {
 	})
 
 	return model.Snapshot{
+		Seq:             h.seq,
 		Mode:            h.Mode(),
 		ReadOnlyLAN:     h.readOnlyLAN,
 		WarnWaitSeconds: int64(h.warnWait.Seconds()),
