@@ -1,10 +1,17 @@
 # agentboard
 
+[![CI](https://github.com/Kut1nashi/agentboard/actions/workflows/ci.yml/badge.svg)](https://github.com/Kut1nashi/agentboard/actions/workflows/ci.yml)
+[![Go](https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go&logoColor=white)](https://go.dev/)
+[![Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen)](#why-agentboard)
+[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 English | [简体中文](README_CN.md)
 
 **Local-first, zero-dependency, single-binary control plane for multiple AI coding agents** (Claude Code, Codex, Antigravity, and custom Hook emitters).
 
 `agentboard` aggregates live session state from read-only local JSONL log tails and loopback Hook events, serves an embedded dark-slate web dashboard with real-time Server-Sent Events (SSE), flags stalled approval prompts, and jumps straight to the matching Windows terminal or IDE window.
+
+![agentboard embedded web dashboard](docs/dashboard.png)
 
 ---
 
@@ -13,7 +20,7 @@ English | [简体中文](README_CN.md)
 - **Zero dependencies & zero CGO**: Built strictly with the Go standard library (`net/http`, `embed`, `syscall` on Windows).
 - **Single portable executable**: Dashboard HTML/CSS/JS is compiled right into the binary.
 - **Offline & private by default**: No login, no cloud relay, no telemetry. Binds strictly to `127.0.0.1` unless `--lan` is explicitly passed.
-- **Safe read-only LAN viewing**: Passing `--lan` binds `0.0.0.0` for monitoring from another device while still rejecting non-loopback `POST /api/hook` and `POST /api/focus` calls with `403 Forbidden`.
+- **Safe, privacy-redacted read-only LAN viewing**: Passing `--lan` binds `0.0.0.0` for monitoring from another device while rejecting non-loopback `POST /api/hook` and `POST /api/focus` calls with `403 Forbidden`, and automatically redacting local paths, window hints, and notes (`[redacted on LAN]`) across both `GET /api/sessions` and SSE streams unless `--lan-full-details` is explicitly enabled.
 - **Large-log safe**: JSONL parsers read only the head metadata (for truncated files) and a bounded tail chunk so multi-megabyte rollout logs never stall the scanner.
 - **Native Windows focus jump**: Uses Win32 `EnumWindows` / `ShowWindow(SW_RESTORE)` / `AttachThreadInput` / `SetForegroundWindow` with `FlashWindowEx` fallback when Windows blocks direct foreground stealing.
 
@@ -43,8 +50,11 @@ go build -trimpath -ldflags="-s -w" -o dist/agentboard.exe ./cmd/agentboard
 # Local-only mode (default: 127.0.0.1:7788)
 agentboard serve
 
-# Explicit read-only LAN mode (remote clients can view; hooks & focus stay loopback-only)
+# Explicit read-only LAN mode (remote clients see redacted view; hooks & focus stay loopback-only)
 agentboard serve --lan --addr 0.0.0.0:7788
+
+# Opt in to full local paths, window hints, and notes for LAN viewers
+agentboard serve --lan --lan-full-details --addr 0.0.0.0:7788
 
 # Custom directories and approval alert threshold (no auto-discovery)
 agentboard serve --no-auto-discover \
@@ -117,6 +127,7 @@ Supported statuses: `running`, `waiting_approval`, `idle`, `done`, `error`.
 
 - **Default loopback bind**: `serve` binds `127.0.0.1:7788` by default.
 - **No forwarded-header trust**: Loopback authorization checks the direct peer `RemoteAddr` IP (`net.ParseIP(...).IsLoopback()`), ignoring `X-Forwarded-For` or `Host` headers.
+- **LAN privacy redaction by default**: Non-loopback clients receive a redacted projection (`cwd`, `window_hint` omitted; non-empty `note` replaced with `[redacted on LAN]`) consistently across `GET /api/sessions` and SSE frames unless `--lan-full-details` is passed.
 - **Read-only log scanning**: Codex and Claude Code JSONL files are only ever opened read-only and never modified.
 - **Test isolation**: Automated tests use temporary mock JSONL files in `t.TempDir()` and mocked focus handlers—they never scan real user home directories or steal desktop focus.
 

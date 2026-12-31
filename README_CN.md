@@ -1,10 +1,17 @@
 # agentboard
 
+[![CI](https://github.com/Kut1nashi/agentboard/actions/workflows/ci.yml/badge.svg)](https://github.com/Kut1nashi/agentboard/actions/workflows/ci.yml)
+[![Go](https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go&logoColor=white)](https://go.dev/)
+[![Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen)](#核心特性)
+[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 [English](README.md) | 简体中文
 
 **本地离线、零依赖、单文件跨平台的多AI Coding Agent实时会话总控台**（支持Claude Code、Codex、Antigravity及自定义Hook推送）。
 
 `agentboard`以纯只读方式扫描本地JSONL会话日志尾段，同时接收来自本机回环地址的Hook事件，通过内嵌的深石板灰Web工作台与SSE实时推送展示全局会话状态，对超时的审批阻塞发出醒目提醒，并支持在Windows下直接将对应的终端或IDE窗口切到前台。
+
+![agentboard内嵌Web控制台界面](docs/dashboard.png)
 
 ---
 
@@ -13,7 +20,7 @@
 - **零第三方依赖、零CGO**：完全基于Go标准库构建（`net/http`、`embed`与Windows `syscall`）。
 - **单文件便携发布**：前端HTML/CSS/JS直接通过`//go:embed`内嵌进二进制。
 - **默认离线且隐私安全**：无需登录、无云端中继、无遥测上报，默认仅绑定`127.0.0.1`。
-- **只读局域网查看模式**：仅在显式传入`--lan`时绑定`0.0.0.0`，且远端来源调用`POST /api/hook`与`POST /api/focus`一律返回`403 Forbidden`。
+- **隐私脱敏的只读局域网查看模式**：仅在显式传入`--lan`时绑定`0.0.0.0`，远端来源调用`POST /api/hook`与`POST /api/focus`一律返回`403 Forbidden`，且默认在`GET /api/sessions`与SSE推送流中自动隐藏本地路径、窗口提示并将备注脱敏为`[redacted on LAN]`（如需展示全量字段须显式传入`--lan-full-details`）。
 - **大日志安全尾段读取**：解析JSONL时仅读取头部元数据（当文件发生截断时）与限定大小的末尾数据块，避免几十MB日志文件卡顿。
 - **Windows原生焦点跳转**：直接调用`user32.dll`（`EnumWindows`、`ShowWindow(SW_RESTORE)`、`AttachThreadInput`、`SetForegroundWindow`），并在系统拦截前台抢占时回退为`FlashWindowEx`任务栏闪烁提醒。
 
@@ -43,8 +50,11 @@ go build -trimpath -ldflags="-s -w" -o dist/agentboard.exe ./cmd/agentboard
 # 默认仅本机访问（127.0.0.1:7788）
 agentboard serve
 
-# 显式开启只读局域网模式（远端仅可查看，拒绝远程Hook写入与窗口焦点切换）
+# 显式开启只读局域网模式（远端默认看脱敏视图，且拒绝远程Hook写入与窗口焦点切换）
 agentboard serve --lan --addr 0.0.0.0:7788
+
+# 如需向局域网查看端开放完整本地路径、窗口提示与备注
+agentboard serve --lan --lan-full-details --addr 0.0.0.0:7788
 
 # 指定日志目录与审批等待告警阈值（关闭自动发现）
 agentboard serve --no-auto-discover \
@@ -117,6 +127,7 @@ agentboard hooks --agent claude
 
 - **默认回环监听**：`serve`默认仅绑定`127.0.0.1:7788`，不暴露到局域网。
 - **不信任转发头**：回环鉴权仅校验直连对端`RemoteAddr` IP（`net.ParseIP(...).IsLoopback()`），忽略`X-Forwarded-For`或`Host`。
+- **局域网默认隐私脱敏**：非回环访问端在`GET /api/sessions`与SSE首帧/增量帧中均默认接收脱敏投影（隐藏`cwd`与`window_hint`，非空`note`替换为`[redacted on LAN]`），除非显式启用`--lan-full-details`。
 - **日志纯只读**：Codex与Claude Code的JSONL文件仅以只读方式打开，绝不修改。
 - **测试隔离**：所有自动化测试均在`t.TempDir()`中构造脱敏模拟日志并使用Mock焦点函数，绝不扫描真实用户目录或抢占桌面焦点。
 
